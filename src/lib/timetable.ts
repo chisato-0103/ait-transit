@@ -8,6 +8,7 @@ import aichiKanjoTimetableRaw from "@/data/aichi_kanjo_timetable.json";
 import stationsRaw from "@/data/stations.json";
 import shuttleScheduleRaw from "@/data/shuttle_schedule.json";
 import japaneseHolidaysRaw from "@/data/japanese_holidays.json";
+import railHolidayPeriodsRaw from "@/data/rail_holiday_periods.json";
 
 // ============================================================
 // 型定義
@@ -210,15 +211,22 @@ function isWeekendOrHoliday(dateStr: string): boolean {
   return dow === 0 || dow === 6 || isJapaneseHoliday(dateStr);
 }
 
+// 年末年始など、各社が告知で「土休日ダイヤで運行」とした期間（両端を含む）。日付は YYYY-MM-DD なので文字列比較できる
+function isAnnouncedHolidayPeriod(line: RailLine, dateStr: string): boolean {
+  return railHolidayPeriodsRaw.some((p) => p.line === line && p.start_date <= dateStr && dateStr <= p.end_date);
+}
+
 // リニモのオレンジ時刻は「土休日と8・9・2・3月の平日（学校休業期間）」に運転（linimo.jp 駅ページ）
 export function getLinimoDayType(dateStr: string): DayType {
   const month = Number(dateStr.split("-")[1]);
-  return isWeekendOrHoliday(dateStr) || [8, 9, 2, 3].includes(month) ? "holiday_red" : "weekday_green";
+  return isWeekendOrHoliday(dateStr) || [8, 9, 2, 3].includes(month) || isAnnouncedHolidayPeriod("linimo", dateStr)
+    ? "holiday_red"
+    : "weekday_green";
 }
 
 // 愛環の平日のみの便は「土・休日運休」（全体時刻表）。学校の休業期間は関係しない
 export function getAichiKanjoDayType(dateStr: string): DayType {
-  return isWeekendOrHoliday(dateStr) ? "holiday_red" : "weekday_green";
+  return isWeekendOrHoliday(dateStr) || isAnnouncedHolidayPeriod("aichi_kanjo", dateStr) ? "holiday_red" : "weekday_green";
 }
 
 export function getDayType(line: RailLine, dateStr: string): DayType {

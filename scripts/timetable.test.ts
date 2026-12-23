@@ -69,6 +69,21 @@ test("愛環: 土日祝だけが土休日ダイヤ（学校休業期間は関係
   assert.equal(getDayType("aichi_kanjo", "2026-09-22"), "holiday_red");   // 国民の休日
   assert.equal(getDayType("aichi_kanjo", "2027-03-22"), "holiday_red");   // 振替休日
 });
+// 各社の年末年始告知どおり、期間内は平日でも土休日ダイヤになる
+test("リニモ: 2026年度の年末年始は12/29〜1/3が土休日ダイヤ", () => {
+  assert.equal(getDayType("linimo", "2026-12-28"), "weekday_green");
+  for (const d of ["2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]) {
+    assert.equal(getDayType("linimo", d), "holiday_red", d);
+  }
+  assert.equal(getDayType("linimo", "2027-01-04"), "weekday_green");
+});
+test("愛環: 2026年度の年末年始は12/30〜1/3が土休日ダイヤ（12/29は平日ダイヤ）", () => {
+  assert.equal(getDayType("aichi_kanjo", "2026-12-29"), "weekday_green");
+  for (const d of ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]) {
+    assert.equal(getDayType("aichi_kanjo", d), "holiday_red", d);
+  }
+  assert.equal(getDayType("aichi_kanjo", "2027-01-04"), "weekday_green");
+});
 test("鉄道の平日/土休日はシャトルの臨時上書きの影響を受けない", () => {
   const dia = getDiaType("2026-06-12", [override("2026-06-12", "holiday")]);
   assert.equal(dia, "holiday");
