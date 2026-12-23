@@ -212,6 +212,50 @@ test("駅コードの正規化（kita_okazaki → kitaokazaki）", () => {
   assert.ok(r.length > 0);
 });
 
+// ---- 愛環の臨時ダイヤ（大学入学共通テスト。公式の臨時時刻表PDF照合済みの既知値） ----
+const kozojiDepartures = (from: string, date?: string) =>
+  getNextAichiKanjoTrains("kozoji", "to_okazaki", from, "holiday_red", 4, "yakusa", date).map((t) => formatTime(t.departure_time));
+test("共通テスト1日目は高蔵寺発が 18:29・18:45・19:01・19:17 に変わる", () => {
+  assert.deepEqual(kozojiDepartures("18:24:00", "2027-01-16"), ["18:29", "18:45", "19:01", "19:17"]);
+});
+test("共通テスト2日目は高蔵寺発が 17:57・18:13・18:29・18:45 に変わる", () => {
+  assert.deepEqual(kozojiDepartures("17:51:00", "2027-01-17"), ["17:57", "18:13", "18:29", "18:45"]);
+});
+test("共通テスト以外の日と日付なしは通常の土休日ダイヤのまま", () => {
+  const normal = ["18:41", "18:55", "19:11", "19:27"];
+  assert.deepEqual(kozojiDepartures("18:24:00", "2027-01-23"), normal);
+  assert.deepEqual(kozojiDepartures("18:24:00"), normal);
+});
+test("臨時列車（八草止）は八草より先の駅への便として出ない", () => {
+  const at1917 = (target: string) =>
+    getNextAichiKanjoTrains("kozoji", "to_okazaki", "19:17:00", "holiday_red", 1, target, "2027-01-16")[0];
+  assert.equal(at1917("yakusa").terminal, "八草");
+  assert.equal(formatTime(at1917("homi").departure_time), "19:27");
+});
+test("共通テスト1日目の高蔵寺→大学の乗継に臨時ダイヤが使われる", () => {
+  const r = calculateStationToUniversity("kozoji", "18:24:00", "A", "holiday_red", 1, "2027-01-16")[0];
+  assert.equal(r.linimo_departure, "18:29");
+  assert.equal(r.shuttle_departure, "19:00");
+});
+test("臨時ダイヤの取り消し便は通常ダイヤに実在し、全駅の便数が公式PDFと一致する", () => {
+  type Row = { station_code: string; direction: "to_kozoji" | "to_okazaki"; departure_time: string };
+  const special = JSON.parse(readFileSync("src/data/aichi_kanjo_special_timetable.json", "utf-8")) as Array<{ date: string; removed: Row[]; added: Row[] }>;
+  const stations = [...getAllStations().filter((s) => s.line_type === "aichi_kanjo").map((s) => s.station_code), "yakusa"];
+  for (const { date, removed } of special) {
+    for (const r of removed) {
+      const at = (d?: string) =>
+        getNextAichiKanjoTrains(r.station_code, r.direction, r.departure_time, "holiday_red", 1, undefined, d)[0]?.departure_time;
+      assert.equal(formatTime(at() ?? ""), formatTime(r.departure_time), `${date} ${r.station_code} ${r.departure_time}`);
+      assert.notEqual(formatTime(at(date) ?? ""), formatTime(r.departure_time), `${date} ${r.station_code} ${r.departure_time}`);
+    }
+    const total = stations.flatMap((s) =>
+      (["to_kozoji", "to_okazaki"] as const).flatMap((d) => getNextAichiKanjoTrains(s, d, "0:00:00", "holiday_red", 500, undefined, date))
+    ).length;
+    assert.equal(total, 2873, date); // PDFの発車時刻の総数（終着駅の到着は除く）
+  }
+  assert.deepEqual(special.map((s) => s.date), ["2027-01-16", "2027-01-17"]);
+});
+
 // ---- シャトルバス ----
 test("Aダイヤの始発8:00・八草行き終バス21:45（公式PDF照合済み）", () => {
   assert.equal(getNextShuttleBuses("to_university", "0:00:00", "A", 1)[0].departure_time, "08:00:00");

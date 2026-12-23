@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
   if (direction === "to_station") {
     fromName = "愛知工業大学";
     if (lineCode === "linimo" || lineCode === "aichi_kanjo") {
-      routes = calculateUniversityToStation(destination, searchBase, diaType, dayType, searchLimit);
+      routes = calculateUniversityToStation(destination, searchBase, diaType, dayType, searchLimit, dateStr);
     }
     // toName from routes or station lookup
     toName = routes[0]?.destination_name ?? destination;
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
       routes = calculateYagusaToUniversity(searchBase, diaType, searchLimit);
       fromName = "八草駅";
     } else {
-      routes = calculateStationToUniversity(origin, searchBase, diaType, dayType, searchLimit);
+      routes = calculateStationToUniversity(origin, searchBase, diaType, dayType, searchLimit, dateStr);
       fromName = routes[0]?.origin_name ?? origin;
     }
   }

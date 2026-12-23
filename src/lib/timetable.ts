@@ -5,6 +5,7 @@
 import shuttleBusTimetableRaw from "@/data/shuttle_bus_timetable.json";
 import linimoTimetableRaw from "@/data/linimo_timetable.json";
 import aichiKanjoTimetableRaw from "@/data/aichi_kanjo_timetable.json";
+import aichiKanjoSpecialRaw from "@/data/aichi_kanjo_special_timetable.json";
 import stationsRaw from "@/data/stations.json";
 import shuttleScheduleRaw from "@/data/shuttle_schedule.json";
 import japaneseHolidaysRaw from "@/data/japanese_holidays.json";
@@ -61,6 +62,13 @@ export interface AichiKanjoEntry {
   departure_time: string;
   day_type: string;
   terminal: string;
+}
+
+/** 日付限定の臨時ダイヤ。通常の土休日ダイヤとの差分だけを持つ */
+interface AichiKanjoSpecialDay {
+  date: string;
+  removed: Omit<AichiKanjoEntry, "day_type">[];
+  added: Omit<AichiKanjoEntry, "day_type">[];
 }
 
 export interface LinimoOption {
@@ -312,6 +320,7 @@ const AIKAN_TERMINAL_CODE: Record<string, string> = {
   北野桝塚: "kitanomasuduka",
   新豊田: "shintoyota",
   瀬戸口: "setoguchi",
+  八草: "yakusa",
 };
 
 // 行先が目的駅より手前止まりの便（例: 岡崎方面の北野桝塚行き）を除外する
@@ -323,22 +332,37 @@ function aikanTrainReaches(entry: AichiKanjoEntry, targetCode: string): boolean 
   return entry.direction === "to_okazaki" ? ti <= si : ti >= si;
 }
 
+// 臨時ダイヤの日は、通常ダイヤから変更前の便を除いて変更後の便を加える
+function getAichiKanjoEntries(dayType: DayType, dateStr?: string): AichiKanjoEntry[] {
+  const entries = (aichiKanjoTimetableRaw as AichiKanjoEntry[]).filter((r) => r.day_type === dayType);
+  const special = (aichiKanjoSpecialRaw as AichiKanjoSpecialDay[]).find((s) => s.date === dateStr);
+  if (!special) return entries;
+
+  const key = (r: Omit<AichiKanjoEntry, "day_type">) =>
+    `${r.station_code}|${r.direction}|${timeToMinutes(r.departure_time)}|${r.terminal}`;
+  const removed = new Set(special.removed.map(key));
+  return [
+    ...entries.filter((r) => !removed.has(key(r))),
+    ...special.added.map((r) => ({ ...r, day_type: dayType })),
+  ];
+}
+
 export function getNextAichiKanjoTrains(
   stationCode: string,
   direction: AichiKanjoDirection,
   currentTime: string,
   dayType: DayType,
   limit = 5,
-  targetCode?: string
+  targetCode?: string,
+  dateStr?: string
 ): AichiKanjoEntry[] {
   const normalized = CODE_MAP[stationCode] ?? stationCode;
   const searchTime = currentTime.length === 5 ? currentTime + ":00" : currentTime;
-  return (aichiKanjoTimetableRaw as AichiKanjoEntry[])
+  return getAichiKanjoEntries(dayType, dateStr)
     .filter(
       (r) =>
         r.station_code === normalized &&
         r.direction === direction &&
-        r.day_type === dayType &&
         timeGte(r.departure_time, searchTime) &&
         (!targetCode || aikanTrainReaches(r, targetCode))
     )
@@ -381,7 +405,8 @@ export function calculateUniversityToStation(
   currentTime: string,
   diaType: DiaType,
   dayType: DayType,
-  limit = RESULT_LIMIT
+  limit = RESULT_LIMIT,
+  dateStr?: string
 ): RouteResult[] {
   const dest = getStationByCode(destinationCode);
   if (!dest) return [];
@@ -409,7 +434,7 @@ export function calculateUniversityToStation(
     for (const shuttle of shuttles) {
       const yagusaArrival = shuttle.arrival_time;
       const minTrainTime = addMinutes(yagusaArrival, TRANSFER_TIME_MINUTES);
-      const trainOpts = getNextAichiKanjoTrains("yakusa", dirFromYakusa, minTrainTime, dayType, 3, dest.station_code);
+      const trainOpts = getNextAichiKanjoTrains("yakusa", dirFromYakusa, minTrainTime, dayType, 3, dest.station_code, dateStr);
       if (!trainOpts.length) continue;
 
       const train = trainOpts[0];
@@ -483,7 +508,8 @@ export function calculateStationToUniversity(
   currentTime: string,
   diaType: DiaType,
   dayType: DayType,
-  limit = RESULT_LIMIT
+  limit = RESULT_LIMIT,
+  dateStr?: string
 ): RouteResult[] {
   const originInfo = getStationByCode(originCode);
   if (!originInfo) return [];
@@ -491,7 +517,7 @@ export function calculateStationToUniversity(
   if (originInfo.line_type === "aichi_kanjo") {
     const dirToYakusa = getAichiKanjoDirectionToYakusa(originCode);
     const travelTime = originInfo.travel_time_from_yakusa;
-    const trains = getNextAichiKanjoTrains(originCode, dirToYakusa, currentTime, dayType, Math.max(30, limit), "yakusa");
+    const trains = getNextAichiKanjoTrains(originCode, dirToYakusa, currentTime, dayType, Math.max(30, limit), "yakusa", dateStr);
     const routes: RouteResult[] = [];
 
     for (const train of trains) {
